@@ -1,0 +1,5 @@
+{
+  "name": "Trail Running GPX Analyzer",
+  "description": "An advanced tool for trail runners to analyze GPX files. It calculates and visualizes segment distances, cumulative elevation gain, and elevation loss between user-defined aid stations, providing deep insights into the course profile.",
+  "requestFramePermissions": []
+}
