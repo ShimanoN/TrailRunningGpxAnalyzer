@@ -6,10 +6,10 @@ import { TrackPoint, AidStation } from '../types';
 interface ElevationChartProps {
     trackPoints: TrackPoint[];
     aidStations: AidStation[];
+    t: (key: string) => string;
 }
 
-const ElevationChart: React.FC<ElevationChartProps> = ({ trackPoints, aidStations }) => {
-    // Downsample for performance if too many points
+const ElevationChart: React.FC<ElevationChartProps> = ({ trackPoints, aidStations, t }) => {
     const MAX_PLOT_POINTS = 5000;
     const step = trackPoints.length > MAX_PLOT_POINTS ? Math.floor(trackPoints.length / MAX_PLOT_POINTS) : 1;
     const plotData = trackPoints.filter((_, index) => index % step === 0);
@@ -18,8 +18,8 @@ const ElevationChart: React.FC<ElevationChartProps> = ({ trackPoints, aidStation
         if (active && payload && payload.length) {
             return (
                 <div className="bg-gray-900/80 p-3 rounded-md border border-gray-600">
-                    <p className="text-sm font-bold text-cyan-400">{`Distance: ${label.toFixed(2)} km`}</p>
-                    <p className="text-sm text-gray-200">{`Elevation: ${payload[0].value.toFixed(0)} m`}</p>
+                    <p className="text-sm font-bold text-cyan-400">{`${t('distance_label')}: ${label.toFixed(2)} km`}</p>
+                    <p className="text-sm text-gray-200">{`${t('elevation_label')}: ${payload[0].value.toFixed(0)} m`}</p>
                 </div>
             );
         }
@@ -46,13 +46,13 @@ const ElevationChart: React.FC<ElevationChartProps> = ({ trackPoints, aidStation
                         domain={['dataMin', 'dataMax']}
                         tickFormatter={(tick) => `${tick.toFixed(0)}`}
                         stroke="#a0aec0"
-                        label={{ value: "Distance (km)", position: "insideBottom", offset: -15, fill: "#a0aec0" }}
+                        label={{ value: t('distance_km'), position: "insideBottom", offset: -15, fill: "#a0aec0" }}
                     />
                     <YAxis
                         stroke="#a0aec0"
                         domain={['dataMin - 20', 'dataMax + 20']}
                         tickFormatter={(tick) => `${tick.toFixed(0)}`}
-                        label={{ value: "Elevation (m)", angle: -90, position: 'insideLeft', fill: "#a0aec0", dx: -10 }}
+                        label={{ value: t('elevation_m'), angle: -90, position: 'insideLeft', fill: "#a0aec0", dx: -10 }}
                     />
                     <Tooltip content={<CustomTooltip />} />
                     <Area type="monotone" dataKey="ele" stroke="#06b6d4" strokeWidth={2} fillOpacity={1} fill="url(#colorElevation)" />

@@ -1,4 +1,6 @@
 
+export type Language = 'en' | 'ja';
+
 export interface TrackPoint {
   lat: number;
   lon: number;

@@ -1,0 +1,128 @@
+
+import { useState, useCallback } from 'react';
+import { Language } from '../types';
+
+const translations: Record<Language, Record<string, string>> = {
+    en: {
+        app_title: "Trail Running GPX Analyzer",
+        app_caption_main: "Upload a GPX file and define your aid stations to begin.",
+        language_select: "Language",
+        data_input: "Data Input",
+        upload_gpx: "Upload GPX File",
+        upload_help: "Max 10MB, GPX format",
+        aid_stations: "Aid Stations",
+        manual_entry: "Manual Entry",
+        upload_csv: "Upload CSV",
+        manual_entry_help: "Format: Name, Distance(km) - one per line",
+        aid_station_placeholder: "Enter Aid Station Information",
+        upload_csv_file: "Upload CSV File",
+        csv_format_label: "Format: Name,Distance(km)",
+        csv_example_show: "Show CSV Format Example",
+        loaded_stations: "✅ Loaded {count} Aid Stations",
+        warnings: "Input Warnings:",
+        template_btn: "Template",
+        save_btn: "Save",
+        clear_btn: "Clear",
+        advanced_settings: "Advanced Settings",
+        elevation_threshold: "Elevation Change Threshold",
+        threshold_help: "Ignore small elevation changes to reduce noise.",
+        smoothing_window: "Elevation Smoothing Window",
+        smoothing_help: "Moving average window size (1 = no smoothing).",
+        analyze_btn: "Analyze Route",
+        processing: "Analyzing Course...",
+        processing_subtext: "Calculating segments and generating insights.",
+        error_title: "An Error Occurred",
+        error_gpx_parse: "Failed to parse GPX file.",
+        error_csv_read: "Error reading CSV file.",
+        error_analysis_preconditions: "GPX file and at least one aid station are required for analysis.",
+        error_analysis_unexpected: "An unexpected error occurred during analysis.",
+        route_summary: "Route Summary",
+        total_distance: "Total Distance",
+        total_gain: "Total Elevation Gain",
+        total_loss: "Total Elevation Loss",
+        strategic_insights: "Strategic Race Insights",
+        elevation_profile: "Elevation Profile",
+        distance_km: "Distance (km)",
+        elevation_m: "Elevation (m)",
+        distance_label: "Distance",
+        elevation_label: "Elevation",
+        segment_data: "Segment Analysis",
+        download_csv: "Download CSV",
+        segment: "Segment",
+        distance: "Distance (km)",
+        elev_gain: "Elev. Gain (m)",
+        elev_loss: "Elev. Loss (m)",
+        avg_grade: "Avg Grade (%)",
+        start_elev: "Start Elev (m)",
+        end_elev: "End Elev (m)",
+    },
+    ja: {
+        app_title: "トレイルランニング GPX 分析ツール",
+        app_caption_main: "GPXファイルをアップロードし、エイドステーションを定義して分析を開始します。",
+        language_select: "言語",
+        data_input: "データ入力",
+        upload_gpx: "GPXファイルをアップロード",
+        upload_help: "最大10MB, GPX形式",
+        aid_stations: "エイドステーション",
+        manual_entry: "手動入力",
+        upload_csv: "CSVアップロード",
+        manual_entry_help: "形式: 名前, 距離(km) - 1行に1つ",
+        aid_station_placeholder: "エイドステーション情報を入力",
+        upload_csv_file: "CSVファイルをアップロード",
+        csv_format_label: "形式: 名前,距離(km)",
+        csv_example_show: "CSV形式の例を表示",
+        loaded_stations: "✅ {count}箇所のエイドを読込",
+        warnings: "入力に関する警告:",
+        template_btn: "テンプレート",
+        save_btn: "保存",
+        clear_btn: "クリア",
+        advanced_settings: "詳細設定",
+        elevation_threshold: "標高変化の閾値",
+        threshold_help: "小さな標高変化を無視してノイズを削減します。",
+        smoothing_window: "標高のスムージング",
+        smoothing_help: "移動平均ウィンドウサイズ (1 = スムージングなし)。",
+        analyze_btn: "ルートを分析",
+        processing: "コースを分析中...",
+        processing_subtext: "区間を計算し、インサイトを生成しています。",
+        error_title: "エラーが発生しました",
+        error_gpx_parse: "GPXファイルの解析に失敗しました。",
+        error_csv_read: "CSVファイルの読み取りエラー。",
+        error_analysis_preconditions: "分析にはGPXファイルと最低1つのエイドステーションが必要です。",
+        error_analysis_unexpected: "分析中に予期せぬエラーが発生しました。",
+        route_summary: "ルート概要",
+        total_distance: "総距離",
+        total_gain: "累積獲得標高",
+        total_loss: "累積下降標高",
+        strategic_insights: "戦略的レースインサイト",
+        elevation_profile: "標高プロファイル",
+        distance_km: "距離 (km)",
+        elevation_m: "標高 (m)",
+        distance_label: "距離",
+        elevation_label: "標高",
+        segment_data: "区間分析",
+        download_csv: "CSVダウンロード",
+        segment: "区間",
+        distance: "距離 (km)",
+        elev_gain: "獲得標高 (m)",
+        elev_loss: "下降標高 (m)",
+        avg_grade: "平均勾配 (%)",
+        start_elev: "開始標高 (m)",
+        end_elev: "終了標高 (m)",
+    },
+};
+
+export const useTranslations = () => {
+    const [language, setLanguage] = useState<Language>('en');
+
+    const t = useCallback((key: string, replacements?: Record<string, string | number>): string => {
+        let text = translations[language][key] || key;
+        if (replacements) {
+            Object.keys(replacements).forEach(rKey => {
+                text = text.replace(`{${rKey}}`, String(replacements[rKey]));
+            });
+        }
+        return text;
+    }, [language]);
+
+    return { language, setLanguage, t };
+};

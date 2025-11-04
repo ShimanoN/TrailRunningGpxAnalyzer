@@ -1,227 +1,246 @@
 
-import React, { useState, useCallback, useMemo } from 'react';
-import { TrackPoint, AidStation, AnalysisResult, Settings } from './types';
-import { parseGpx } from './services/gpxParser';
-import { analyzeRoute } from './services/analyzer';
-import { getCourseSummary } from './services/geminiService';
+import React, { useState, useCallback, useEffect } from 'react';
+import { marked } from 'marked';
+import { TrackPoint, AidStation, AnalysisResult, Settings, SegmentData, Language } from './types';
+import { parseGpx, parseAidStationCsv } from './services/gpxParser';
+import { analyzeRoute, generateStrategicSummary } from './services/analyzer';
+import { useTranslations } from './hooks/useTranslations';
 
 import Sidebar from './components/Sidebar';
 import SummaryStats from './components/SummaryStats';
 import SegmentTable from './components/SegmentTable';
 import ElevationChart from './components/ElevationChart';
-import { RunIcon, UploadIcon } from './components/Icons';
-
+import { RunIcon, DownloadIcon, AlertIcon } from './components/Icons';
 
 const App: React.FC = () => {
-    const [fileName, setFileName] = useState<string | null>(null);
+    const { language, setLanguage, t } = useTranslations();
+
+    // Input state
+    const [gpxFile, setGpxFile] = useState<File | null>(null);
     const [trackPoints, setTrackPoints] = useState<TrackPoint[] | null>(null);
-    const [aidStationText, setAidStationText] = useState<string>('');
-    const [settings, setSettings] = useState<Settings>({ elevationThreshold: 0.5, smoothingWindow: 5 });
     
+    const [aidStationInputMethod, setAidStationInputMethod] = useState<'manual' | 'csv'>('manual');
+    const [aidStationText, setAidStationText] = useState<string>('');
+    const [aidStationFile, setAidStationFile] = useState<File | null>(null);
+
+    // Derived/processed state
+    const [stations, setStations] = useState<AidStation[]>([]);
+    const [stationWarnings, setStationWarnings] = useState<string[]>([]);
+    const [settings, setSettings] = useState<Settings>({ elevationThreshold: 1.0, smoothingWindow: 5 });
+
+    // Output state
     const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (aidStationInputMethod === 'manual') {
+            const [parsedStations, warnings] = parseAidStationCsv(aidStationText);
+            setStations(parsedStations);
+            setStationWarnings(warnings);
+        }
+    }, [aidStationText, aidStationInputMethod]);
+
+    const handleGpxFileChange = useCallback(async (file: File | null) => {
+        setGpxFile(file);
+        setTrackPoints(null);
+        setAnalysisResult(null);
+        setError(null);
+        if (!file) return;
+
+        setIsLoading(true);
+        try {
+            const gpxString = await file.text();
+            const points = await parseGpx(gpxString);
+            setTrackPoints(points);
+        } catch (e: any) {
+            setError(e.message || t('error_gpx_parse'));
+        } finally {
+            setIsLoading(false);
+        }
+    }, [t]);
     
-    const handleFileChange = async (file: File | null) => {
-        if (!file) {
-            setTrackPoints(null);
-            setAnalysisResult(null);
-            setError(null);
-            setFileName(null);
+    const handleAidStationFileChange = useCallback(async (file: File | null) => {
+        setAidStationFile(file);
+        if (file) {
+            try {
+                const text = await file.text();
+                const [parsedStations, warnings] = parseAidStationCsv(text);
+                setStations(parsedStations);
+                setStationWarnings(warnings);
+            } catch (e: any) {
+                setStationWarnings([t('error_csv_read')]);
+                setStations([]);
+            }
+        } else {
+            setStations([]);
+            setStationWarnings([]);
+        }
+    }, [t]);
+
+    const handleAnalyze = useCallback(async () => {
+        if (!trackPoints || stations.length === 0) {
+            setError(t('error_analysis_preconditions'));
             return;
         }
 
-        if (file.size > 10 * 1024 * 1024) {
-            setError("File too large. Maximum size: 10MB");
-            return;
-        }
-        
         setIsLoading(true);
         setError(null);
         setAnalysisResult(null);
 
         try {
-            const fileContent = await file.text();
-            const parsedPoints = await parseGpx(fileContent);
-            setTrackPoints(parsedPoints);
-            setFileName(file.name);
-        } catch (e: any) {
-            setError(e.message);
-            setTrackPoints(null);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const parsedAidStations = useMemo((): [AidStation[], string[]] => {
-        const stations: AidStation[] = [];
-        const warnings: string[] = [];
-        const names = new Set<string>();
-
-        if (!aidStationText) return [[], []];
-
-        const maxDist = trackPoints ? trackPoints[trackPoints.length - 1].dist : Infinity;
-
-        aidStationText.split('\n').forEach((line, index) => {
-            const lineNum = index + 1;
-            line = line.trim();
-            if (!line) return;
-
-            const parts = line.split(',').map(p => p.trim());
-            if (parts.length !== 2) {
-                warnings.push(`Line ${lineNum}: Expected 'Name, Distance(km)' format.`);
-                return;
-            }
-
-            const [name, distStr] = parts;
-            const dist = parseFloat(distStr);
-
-            if (!name) {
-                warnings.push(`Line ${lineNum}: Name cannot be empty.`);
-                return;
-            }
-            if (names.has(name)) {
-                 warnings.push(`Line ${lineNum}: Duplicate aid station name "${name}".`);
-                return;
-            }
-            if (isNaN(dist)) {
-                warnings.push(`Line ${lineNum}: Invalid distance "${distStr}".`);
-                return;
-            }
-            if (dist <= 0) {
-                warnings.push(`Line ${lineNum}: Distance must be positive.`);
-                return;
-            }
-            if (trackPoints && dist >= maxDist) {
-                 warnings.push(`Line ${lineNum}: Distance ${dist}km exceeds track total of ${maxDist.toFixed(2)}km.`);
-                return;
-            }
-
-            stations.push({ name, dist });
-            names.add(name);
-        });
-
-        stations.sort((a, b) => a.dist - b.dist);
-        return [stations, warnings];
-    }, [aidStationText, trackPoints]);
-
-
-    const handleAnalyze = useCallback(async () => {
-        if (!trackPoints) return;
-        
-        setIsLoading(true);
-        setError(null);
-        
-        try {
-            const [validStations] = parsedAidStations;
-            const { summary, segments } = analyzeRoute(trackPoints, validStations, settings);
-
-            const courseSummary = await getCourseSummary(summary, segments);
-
+            // Use a timeout to ensure the loading screen renders before the blocking analysis starts
+            await new Promise(resolve => setTimeout(resolve, 50));
+            const { summary, segments } = analyzeRoute(trackPoints, stations, settings);
+            const courseSummary = generateStrategicSummary(summary, segments, language);
             setAnalysisResult({ summary, segments, courseSummary });
         } catch (e: any) {
-            setError(e.message);
-            setAnalysisResult(null);
+            setError(e.message || t('error_analysis_unexpected'));
         } finally {
             setIsLoading(false);
         }
-    }, [trackPoints, parsedAidStations, settings]);
+    }, [trackPoints, stations, settings, language, t]);
 
-    const handleDownloadCsv = () => {
-        if (!analysisResult) return;
-        const headers = ["Segment", "Distance (km)", "Elev. Gain (m)", "Elev. Loss (m)", "Avg Grade (%)", "Start Elev (m)", "End Elev (m)"];
+    const handleDownloadSegmentCsv = useCallback(() => {
+        if (!analysisResult || !gpxFile) return;
+
+        const headers = [t('segment'), t('distance'), t('elev_gain'), t('elev_loss'), t('avg_grade'), t('start_elev'), t('end_elev')];
         const rows = analysisResult.segments.map(s => [
-            s.name,
+            `"${s.name.replace(/"/g, '""')}"`,
             s.segmentDist.toFixed(2),
-            s.gain.toFixed(1),
-            s.loss.toFixed(1),
+            `+${s.gain.toFixed(1)}`,
+            `-${s.loss.toFixed(1)}`,
             s.avgGrade.toFixed(1),
             s.startEle.toFixed(0),
             s.endEle.toFixed(0)
-        ]);
-
-        let csvContent = "data:text/csv;charset=utf-8," + headers.join(",") + "\n" + rows.map(e => e.join(",")).join("\n");
-        const encodedUri = encodeURI(csvContent);
+        ].join(','));
+    
+        const csvContent = [headers.join(','), ...rows].join('\n');
+        const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+        
         const link = document.createElement("a");
-        link.setAttribute("href", encodedUri);
-        const csvFileName = `trail_segments_${fileName?.replace('.gpx', '') || 'analysis'}.csv`;
-        link.setAttribute("download", csvFileName);
+        const url = URL.createObjectURL(blob);
+        link.setAttribute("href", url);
+        const safeFileName = gpxFile.name.replace('.gpx', '').replace(/[^a-z0-9]/gi, '_').toLowerCase();
+        link.setAttribute("download", `trail_segments_${safeFileName}.csv`);
+        link.style.visibility = 'hidden';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    }, [analysisResult, gpxFile, t]);
+    
+    const downloadFile = (content: string, fileName: string, mimeType: string) => {
+        const blob = new Blob([content], { type: mimeType });
+        const link = document.createElement("a");
+        const url = URL.createObjectURL(blob);
+        link.setAttribute("href", url);
+        link.setAttribute("download", fileName);
+        link.style.visibility = 'hidden';
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
     };
 
+    const handleDownloadTemplate = useCallback(() => {
+        const template = "Name,Distance\nAid Station 1,10.5\nCheckpoint A,22.3\nSummit,35.0\n";
+        downloadFile(template, "aid_stations_template.csv", "text/csv;charset=utf-8");
+    }, []);
+
+    const handleSaveStations = useCallback(() => {
+        if (stations.length === 0) return;
+        const headers = "Name,Distance\n";
+        const rows = stations.map(s => `${s.name},${s.dist}`).join('\n');
+        downloadFile(headers + rows, "my_aid_stations.csv", "text/csv;charset=utf-8");
+    }, [stations]);
+
+    const handleClearStations = useCallback(() => {
+        setAidStationText('');
+        setAidStationFile(null);
+        setStations([]);
+        setStationWarnings([]);
+    }, []);
+
+    const isAnalysisDisabled = !trackPoints || stations.length === 0 || isLoading;
+
     return (
-        <div className="flex flex-col md:flex-row min-h-screen bg-gray-900 font-sans">
-            <Sidebar 
-                onFileChange={handleFileChange}
+        <div className="flex flex-col md:flex-row h-screen font-sans bg-gray-900 text-gray-200">
+            <Sidebar
+                language={language}
+                onLanguageChange={setLanguage}
+                t={t}
+                gpxFile={gpxFile}
+                onGpxFileChange={handleGpxFileChange}
+                aidStationInputMethod={aidStationInputMethod}
+                onAidStationInputMethodChange={setAidStationInputMethod}
                 aidStationText={aidStationText}
                 onAidStationTextChange={setAidStationText}
+                aidStationFile={aidStationFile}
+                onAidStationFileChange={handleAidStationFileChange}
+                stations={stations}
+                onClearStations={handleClearStations}
+                onSaveStations={handleSaveStations}
+                onDownloadTemplate={handleDownloadTemplate}
                 settings={settings}
                 onSettingsChange={setSettings}
                 onAnalyze={handleAnalyze}
-                warnings={parsedAidStations[1]}
-                isAnalysisDisabled={!trackPoints || isLoading}
-                fileName={fileName}
+                warnings={stationWarnings}
+                isAnalysisDisabled={isAnalysisDisabled}
             />
-
-            <main className="flex-1 p-4 md:p-8 overflow-auto">
-                <header className="mb-6">
-                    <h1 className="flex items-center gap-3 text-3xl font-bold text-cyan-400">
-                        <RunIcon />
-                        Trail Running GPX Analyzer
-                    </h1>
-                    <p className="text-gray-400 mt-1">Analyze trail segments, elevation profiles, and aid station splits.</p>
-                </header>
-
-                {error && <div className="bg-red-900 border border-red-700 text-red-200 p-4 rounded-lg mb-6">{error}</div>}
-
+            <main className="flex-1 p-4 md:p-8 overflow-y-auto">
                 {isLoading && (
-                    <div className="flex flex-col items-center justify-center h-64">
-                        <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-cyan-500"></div>
-                        <p className="mt-4 text-lg">Processing GPX data...</p>
+                    <div className="flex flex-col items-center justify-center h-full text-center">
+                        <RunIcon />
+                        <h2 className="text-2xl font-bold mt-4 text-cyan-400 animate-pulse">{t('processing')}</h2>
+                        <p className="mt-2 text-gray-400">{t('processing_subtext')}</p>
                     </div>
                 )}
-
-                {!isLoading && !analysisResult && (
-                    <div className="flex flex-col items-center justify-center text-center bg-gray-800 p-10 rounded-lg border-2 border-dashed border-gray-700">
-                        <UploadIcon />
-                        <h2 className="mt-4 text-2xl font-semibold">Ready for Analysis</h2>
-                        <p className="text-gray-400 mt-2 max-w-md">
-                            Upload a GPX file, add your aid stations in the sidebar, and click "Analyze Route" to generate your detailed race plan.
-                        </p>
+                {error && (
+                     <div className="flex flex-col items-center justify-center h-full text-center">
+                        <AlertIcon />
+                        <h2 className="text-2xl font-bold mt-4 text-red-400">{t('error_title')}</h2>
+                        <p className="mt-2 text-gray-300 bg-gray-800 p-4 rounded-md">{error}</p>
                     </div>
                 )}
-
+                {!isLoading && !error && !analysisResult && (
+                    <div className="flex flex-col items-center justify-center h-full text-center">
+                        <RunIcon />
+                        <h1 className="text-3xl font-bold mt-4 text-gray-100">{t('app_title')}</h1>
+                        <p className="mt-2 text-lg text-gray-400">{t('app_caption_main')}</p>
+                    </div>
+                )}
                 {analysisResult && (
-                    <div className="space-y-8 animate-fade-in">
-                        <SummaryStats data={analysisResult.summary} />
+                    <div className="space-y-8">
+                        <SummaryStats data={analysisResult.summary} t={t}/>
+                        
+                        <details className="group" open>
+                            <summary className="text-2xl font-bold text-gray-100 mb-4 cursor-pointer list-none flex items-center">
+                                {t('strategic_insights')}
+                                <span className="ml-auto text-gray-400 group-open:rotate-90 transform transition-transform duration-200">&#x276F;</span>
+                            </summary>
+                            <div
+                                className="prose prose-invert bg-gray-800 p-4 rounded-lg border border-gray-700 max-w-none"
+                                dangerouslySetInnerHTML={{ __html: marked(analysisResult.courseSummary) }}
+                            />
+                        </details>
 
                         <div>
-                            <h2 className="text-2xl font-bold text-gray-100 mb-2">AI Course Summary</h2>
-                             <div className="bg-gray-800 p-4 rounded-lg border border-gray-700 text-gray-300 italic">
-                                "{analysisResult.courseSummary}"
-                            </div>
-                        </div>
-
-                        <div>
-                            <h2 className="text-2xl font-bold text-gray-100 mb-4">Elevation Profile</h2>
+                            <h2 className="text-2xl font-bold text-gray-100 mb-4">{t('elevation_profile')}</h2>
                             <div className="bg-gray-800 p-4 rounded-lg border border-gray-700">
-                                {trackPoints && <ElevationChart trackPoints={trackPoints} aidStations={parsedAidStations[0]} />}
+                               {trackPoints && <ElevationChart trackPoints={trackPoints} aidStations={stations} t={t}/>}
                             </div>
                         </div>
-
                         <div>
                             <div className="flex justify-between items-center mb-4">
-                                <h2 className="text-2xl font-bold text-gray-100">Segment Analysis</h2>
+                                <h2 className="text-2xl font-bold text-gray-100">{t('segment_data')}</h2>
                                 <button
-                                    onClick={handleDownloadCsv}
-                                    className="px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white font-semibold rounded-lg transition-colors text-sm"
+                                    onClick={handleDownloadSegmentCsv}
+                                    className="flex items-center gap-2 px-4 py-2 bg-gray-700 text-sm text-gray-200 font-semibold rounded-lg hover:bg-gray-600 transition-colors"
                                 >
-                                    Download CSV
+                                    <DownloadIcon />
+                                    {t('download_csv')}
                                 </button>
                             </div>
-                            <SegmentTable segments={analysisResult.segments} />
+                            <SegmentTable segments={analysisResult.segments} t={t}/>
                         </div>
                     </div>
                 )}

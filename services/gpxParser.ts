@@ -1,5 +1,4 @@
-
-import { TrackPoint } from '../types';
+import { TrackPoint, AidStation } from '../types';
 
 /**
  * Calculates the geodesic distance between two points using the Haversine formula.
@@ -96,4 +95,81 @@ export const parseGpx = (gpxString: string): Promise<TrackPoint[]> => {
 
     resolve(trackpoints);
   });
+};
+
+/**
+ * Parses a CSV-like string from either a file or a textarea into an array of aid stations.
+ * @param dataString The content string to parse.
+ * @returns A tuple containing an array of AidStation objects and an array of warning strings.
+ */
+export const parseAidStationCsv = (dataString: string): [AidStation[], string[]] => {
+    const stations: AidStation[] = [];
+    const warnings: string[] = [];
+    
+    if (!dataString.trim()) {
+        return [[], []];
+    }
+
+    let lines = dataString.split('\n');
+
+    // Check for and remove UTF-8 BOM if present
+    if (lines.length > 0 && lines[0].charCodeAt(0) === 0xFEFF) {
+        lines[0] = lines[0].substring(1);
+    }
+    
+    // Check if the first line is a header and skip it
+    if (lines.length > 0) {
+        const firstLineParts = lines[0].split(',').map(p => p.trim());
+        const looksLikeHeader = firstLineParts.length === 2 && isNaN(parseFloat(firstLineParts[1]));
+        if (looksLikeHeader) {
+            lines = lines.slice(1);
+        }
+    }
+
+    lines.forEach((line, index) => {
+        const lineNum = index + 1;
+        line = line.trim();
+        if (!line) return; // Skip empty lines
+
+        const parts = line.split(',').map(p => p.trim());
+        if (parts.length !== 2) {
+            warnings.push(`Row ${lineNum}: Invalid format. Expected 'Name,Distance(km)'.`);
+            return;
+        }
+
+        const [name, distStr] = parts;
+        const dist = parseFloat(distStr);
+
+        if (!name) {
+            warnings.push(`Row ${lineNum}: Name cannot be empty.`);
+            return;
+        }
+        if (isNaN(dist)) {
+            warnings.push(`Row ${lineNum}: Invalid distance value '${distStr}'.`);
+            return;
+        }
+        if (dist <= 0) {
+            warnings.push(`Row ${lineNum}: Distance must be a positive number (got ${dist}).`);
+            return;
+        }
+
+        stations.push({ name, dist });
+    });
+
+    // Sort by distance to process in order
+    stations.sort((a, b) => a.dist - b.dist);
+    
+    // Remove duplicate stations based on distance, keeping the first one
+    const uniqueStations: AidStation[] = [];
+    const seenDistances = new Set<number>();
+    for (const station of stations) {
+        if (!seenDistances.has(station.dist)) {
+            uniqueStations.push(station);
+            seenDistances.add(station.dist);
+        } else {
+            warnings.push(`Ignoring duplicate station at distance ${station.dist}km ("${station.name}").`)
+        }
+    }
+
+    return [uniqueStations, warnings];
 };

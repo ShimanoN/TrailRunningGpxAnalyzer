@@ -4,17 +4,18 @@ import { SegmentData } from '../types';
 
 interface SegmentTableProps {
     segments: SegmentData[];
+    t: (key: string) => string;
 }
 
-const SegmentTable: React.FC<SegmentTableProps> = ({ segments }) => {
+const SegmentTable: React.FC<SegmentTableProps> = ({ segments, t }) => {
     const headers = [
-        "Segment",
-        "Distance (km)",
-        "Elev. Gain (m)",
-        "Elev. Loss (m)",
-        "Avg Grade (%)",
-        "Start Elev (m)",
-        "End Elev (m)"
+        t('segment'),
+        t('distance'),
+        t('elev_gain'),
+        t('elev_loss'),
+        t('avg_grade'),
+        t('start_elev'),
+        t('end_elev')
     ];
 
     const getGradeColor = (grade: number) => {
@@ -24,7 +25,6 @@ const SegmentTable: React.FC<SegmentTableProps> = ({ segments }) => {
         if (grade < -3) return 'text-green-400';
         return 'text-gray-300';
     };
-
 
     return (
         <div className="overflow-x-auto bg-gray-800 rounded-lg border border-gray-700">
